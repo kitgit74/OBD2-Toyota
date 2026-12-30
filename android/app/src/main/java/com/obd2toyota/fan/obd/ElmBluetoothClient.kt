@@ -24,29 +24,48 @@ class ElmBluetoothClient {
         val logs = mutableListOf<String>()
         var lastError: Exception? = null
 
-        // Try standard SPP socket first, then insecure RFCOMM fallback (needed for some ELM327 clones)
-        val attempts: List<() -> BluetoothSocket> = listOf(
-            { device.createRfcommSocketToServiceRecord(ToyotaFanProtocol.SPP_UUID) },
-            { device.createInsecureRfcommSocketToServiceRecord(ToyotaFanProtocol.SPP_UUID) }
+        // Try multiple RFCOMM methods (reflection channel 1 is the classic fix for ELM327 clones on Samsung/Android 12+)
+        val attempts: List<Pair<String, () -> BluetoothSocket>> = listOf(
+            "SPP secure" to {
+                device.createRfcommSocketToServiceRecord(ToyotaFanProtocol.SPP_UUID)
+            },
+            "SPP insecure" to {
+                device.createInsecureRfcommSocketToServiceRecord(ToyotaFanProtocol.SPP_UUID)
+            },
+            "RFCOMM ch1 (reflection)" to {
+                val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                m.invoke(device, 1) as BluetoothSocket
+            },
+            "RFCOMM ch1 insecure (reflection)" to {
+                val m = device.javaClass.getMethod("createInsecureRfcommSocket", Int::class.javaPrimitiveType)
+                m.invoke(device, 1) as BluetoothSocket
+            }
         )
 
-        for ((index, createSocket) in attempts.withIndex()) {
+        for ((label, createSocket) in attempts) {
+            var candidate: BluetoothSocket? = null
             try {
-                val s = createSocket()
-                s.connect()
-                socket = s
-                input = s.inputStream
-                output = s.outputStream
-                logs.add("RFCOMM з’єднано (метод ${index + 1})")
+                candidate = createSocket()
+                candidate.connect()
+                socket = candidate
+                input = candidate.inputStream
+                output = candidate.outputStream
+                logs.add("RFCOMM з’єднано ($label)")
                 break
             } catch (e: Exception) {
                 lastError = e
-                logs.add("Спроба ${index + 1} не вдалася: ${e.message}")
+                try {
+                    candidate?.close()
+                } catch (_: Exception) {
+                }
+                logs.add("$label: ${e.message}")
+                Thread.sleep(250)
             }
         }
 
         if (socket == null || !socket!!.isConnected) {
-            throw IOException("Не вдалося підключитися до OBD2: ${lastError?.message}")
+            val details = logs.joinToString(" | ")
+            throw IOException("Не вдалося підключитися до OBD2: ${lastError?.message} [$details]")
         }
 
         // Give cheap ELM327 clones a short moment to settle before sending commands
