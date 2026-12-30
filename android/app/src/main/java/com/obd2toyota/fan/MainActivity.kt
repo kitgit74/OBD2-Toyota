@@ -35,30 +35,36 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +80,10 @@ import androidx.core.content.ContextCompat
 import com.obd2toyota.fan.obd.ConnectionState
 import com.obd2toyota.fan.obd.FanMode
 import com.obd2toyota.fan.service.FanControlService
+import com.obd2toyota.fan.updater.AppUpdater
+import com.obd2toyota.fan.updater.ReleaseInfo
+import com.obd2toyota.fan.updater.UpdateCheckResult
+import kotlinx.coroutines.launch
 
 data class PairedBtDevice(val name: String, val address: String)
 
@@ -167,6 +177,14 @@ fun FanControlScreen() {
     }
     var dropdownOpen by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    var updateStatus by remember { mutableStateOf("Версія v${BuildConfig.VERSION_NAME}") }
+    var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var showTokenInput by remember { mutableStateOf(false) }
+    var githubToken by remember { mutableStateOf(AppUpdater.getSavedToken(context)) }
 
     val statusColor by animateColorAsState(
         targetValue = when (state.connectionState) {
@@ -526,6 +544,163 @@ fun FanControlScreen() {
                     activeTrackColor = AccentCyan
                 )
             )
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // In-app GitHub updater card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(CardDark)
+                .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Оновлення з GitHub",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = updateStatus,
+                            color = TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+                TextButton(onClick = { showTokenInput = !showTokenInput }) {
+                    Text(
+                        text = if (showTokenInput) "Сховати" else "Токен",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            if (showTokenInput) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = githubToken,
+                    onValueChange = {
+                        githubToken = it
+                        AppUpdater.saveToken(context, it)
+                    },
+                    label = { Text("GitHub token (для приватного репо)", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (isDownloadingUpdate) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { downloadProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = AccentCyan
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            val pendingRelease = availableRelease
+            if (pendingRelease != null && !isDownloadingUpdate) {
+                Button(
+                    onClick = {
+                        isDownloadingUpdate = true
+                        downloadProgress = 0f
+                        updateStatus = "Завантаження ${pendingRelease.apkName}..."
+                        coroutineScope.launch {
+                            val res = AppUpdater.downloadApk(
+                                context = context,
+                                release = pendingRelease,
+                                token = githubToken,
+                                onProgress = { p -> downloadProgress = p }
+                            )
+                            isDownloadingUpdate = false
+                            res.onSuccess { file ->
+                                updateStatus = "Відкриваю інсталятор..."
+                                val started = AppUpdater.installApk(context, file)
+                                if (!started) {
+                                    updateStatus = "Дозволь встановлення з цього додатка та натисни ще раз"
+                                }
+                            }.onFailure { err ->
+                                updateStatus = "Помилка: ${err.message}"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentGreen,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Встановити ${pendingRelease.tagName}",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        isCheckingUpdate = true
+                        updateStatus = "Перевіряю GitHub..."
+                        coroutineScope.launch {
+                            val result = AppUpdater.checkLatestRelease(
+                                currentVersion = BuildConfig.VERSION_NAME,
+                                token = githubToken
+                            )
+                            isCheckingUpdate = false
+                            when (result) {
+                                is UpdateCheckResult.UpdateAvailable -> {
+                                    availableRelease = result.release
+                                    updateStatus = "Доступна нова версія: ${result.release.tagName}"
+                                }
+                                is UpdateCheckResult.UpToDate -> {
+                                    availableRelease = null
+                                    updateStatus = "Актуальна версія (v${result.currentVersion})"
+                                }
+                                is UpdateCheckResult.NeedsAuthOrPublic -> {
+                                    availableRelease = null
+                                    updateStatus = result.message
+                                    showTokenInput = true
+                                }
+                                is UpdateCheckResult.Error -> {
+                                    availableRelease = null
+                                    updateStatus = result.message
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isCheckingUpdate && !isDownloadingUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = if (isCheckingUpdate) "Перевірка..." else "Перевірити оновлення",
+                        color = Color.White
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(16.dp))
