@@ -20,7 +20,6 @@ class ElmBluetoothClient {
     fun connect(address: String, adapter: BluetoothAdapter): List<String> {
         close()
         val device: BluetoothDevice = adapter.getRemoteDevice(address)
-        adapter.cancelDiscovery()
 
         val logs = mutableListOf<String>()
         var lastError: Exception? = null
