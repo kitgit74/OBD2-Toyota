@@ -57,9 +57,17 @@ object ToyotaFanProtocol {
         "ATH1",     // headers on
         "ATSP6",    // ISO 15765-4 CAN (11 bit ID, 500 kbaud)
         "ATCAF1",   // CAN auto-formatting on
-        "ATST64",   // response timeout ~400 ms
+        "ATST96",   // response timeout ~600 ms (reduces STOPPED errors)
         "ATSH $HV_ECU_REQUEST_HEADER",
         "ATCRA $HV_ECU_RESPONSE_FILTER"
+    )
+
+    /** Diagnostic probes to verify which exact ECU header/command activates the fan on this Auris. */
+    val FAN_DIAG_PROBES: List<Pair<String, String>> = listOf(
+        "7E2/7EA Mode 30 (fan 6)" to "ATSH 7E2|ATCRA 7EA|30 81 06 06",
+        "7E2/7EA ExtDiag + Mode 30" to "ATSH 7E2|ATCRA 7EA|10 03|30 81 06 06",
+        "7E3/7EB Mode 30 (fan 6)" to "ATSH 7E3|ATCRA 7EB|30 81 06 06",
+        "7E2/7EA Restore header" to "ATSH 7E2|ATCRA 7EA"
     )
 
     /** Build active-test command for HV battery cooling fan speed (0 = release to AUTO, 1..6 = speed). */
