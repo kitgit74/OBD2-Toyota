@@ -98,10 +98,33 @@ object ToyotaFanProtocol {
     }
 
     /**
-     * Parse HV battery temperature from Mode 21 PID 87 reply (Gen 3 Prius / Auris Hybrid).
-     * Returns the max valid sensor temperature in °C, or null if not parsed.
+     * Parse HV battery temperature from Mode 21 PID 87 reply (Toyota Auris / Prius Gen 3, header 7E2).
+     * Exact formula (Celsius): ((HI * 256 + LO) * 255.9 / 65535) - 50.0
+     * Layout after "61 87":
+     *   A,B = intake air temp
+     *   C,D = TB1 (battery sensor 1)
+     *   E,F = TB2 (battery sensor 2)
+     *   G,H = TB3 (battery sensor 3)
+     * Returns max(TB1, TB2, TB3) — or null if the response is incomplete/invalid (no bogus -40 fallback).
      */
     fun parseBatteryTemp(raw: String): Float? {
+        return parseBatteryTempsDetailed(raw)?.maxPackTempC
+    }
+
+    data class BatteryTemps(
+        val intakeC: Float?,
+        val tb1C: Float?,
+        val tb2C: Float?,
+        val tb3C: Float?
+    ) {
+        val maxPackTempC: Float?
+            get() = listOfNotNull(tb1C, tb2C, tb3C).maxOrNull() ?: intakeC
+    }
+
+    fun parseBatteryTempsDetailed(raw: String): BatteryTemps? {
+        if (raw.contains("STOPPED", ignoreCase = true) || raw.contains("NO DATA", ignoreCase = true)) {
+            return null
+        }
         val lines = raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val bytes = mutableListOf<Int>()
         for (line in lines) {
@@ -117,25 +140,24 @@ object ToyotaFanProtocol {
                 2 -> bytes.addAll(hexTokens.drop(1))
             }
         }
-        // Expect 61 87 followed by intake + 3 pack temps: Formula roughly (256*A + B)/100 - 327.68 or A-40 depending on cal
         val idx = bytes.windowed(2).indexOfFirst { it[0] == 0x61 && it[1] == 0x87 }
         if (idx < 0) return null
         val payload = bytes.drop(idx + 2)
-        if (payload.size < 4) return null
+        if (payload.size < 8) return null
 
-        // First try 16-bit Toyota signed scaled format (used on ZVW30/ZWE186 2187)
-        val temps = mutableListOf<Float>()
-        for (i in 0 until minOf(payload.size - 1, 8) step 2) {
-            val raw16 = (payload[i] shl 8) or payload[i + 1]
-            val c16 = (raw16 - 32768) / 100f
-            if (c16 in -20f..80f) {
-                temps.add(c16)
-            }
+        fun decodePair(offset: Int): Float? {
+            if (offset + 1 >= payload.size) return null
+            val raw16 = (payload[offset] shl 8) or payload[offset + 1]
+            val celsius = (raw16 * 255.9f / 65535f) - 50f
+            return if (celsius in -30f..85f) celsius else null
         }
-        if (temps.isNotEmpty()) return temps.maxOrNull()
 
-        // Fallback: single-byte offset -40°C
-        val temps8 = payload.take(4).map { (it - 40).toFloat() }.filter { it in -20f..80f }
-        return temps8.maxOrNull()
+        val temps = BatteryTemps(
+            intakeC = decodePair(0), // A, B
+            tb1C = decodePair(2),    // C, D
+            tb2C = decodePair(4),    // E, F
+            tb3C = decodePair(6)     // G, H
+        )
+        return if (temps.maxPackTempC != null) temps else null
     }
 }
