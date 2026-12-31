@@ -147,6 +147,7 @@ class FanControlService : Service() {
         workerJob?.cancel()
         workerJob = scope.launch {
             var retryDelayMs = 2000L
+            var loopCounter = 0
             while (isActive) {
                 val address = desiredAddress ?: break
                 if (!client.isConnected) {
@@ -216,18 +217,29 @@ class FanControlService : Service() {
                         addLog("--- ТЕСТ ЗАВЕРШЕНО ---")
                     }
 
-                    // 1. Voltage
-                    val voltRaw = client.sendCommand(ToyotaFanProtocol.VOLTAGE_COMMAND, timeoutMs = 1500)
-                    val volt = ToyotaFanProtocol.parseVoltage(voltRaw)
-                    delay(100)
+                    // Prioritize fast fan keep-alive so the Toyota HV ECU never times out (~3-4s) and turns the fan off!
+                    val cur = _state.value
+                    var volt = cur.voltageV
+                    var tempC = cur.batteryTempC
 
-                    // 2. Battery temperature (best effort)
-                    val tempRaw = client.sendCommand(ToyotaFanProtocol.BATTERY_TEMP_COMMAND, timeoutMs = 2200)
-                    val tempC = ToyotaFanProtocol.parseBatteryTemp(tempRaw)
-                    delay(100)
+                    val needTelemetryPoll = (cur.fanMode == FanMode.AUTO ||
+                        cur.fanMode == FanMode.EARLY_AUTO ||
+                        loopCounter % 8 == 0)
+
+                    if (needTelemetryPoll) {
+                        // 1. Voltage
+                        val voltRaw = client.sendCommand(ToyotaFanProtocol.VOLTAGE_COMMAND, timeoutMs = 800)
+                        volt = ToyotaFanProtocol.parseVoltage(voltRaw) ?: volt
+                        delay(60)
+
+                        // 2. Battery temperature (best effort)
+                        val tempRaw = client.sendCommand(ToyotaFanProtocol.BATTERY_TEMP_COMMAND, timeoutMs = 1200)
+                        tempC = ToyotaFanProtocol.parseBatteryTemp(tempRaw) ?: tempC
+                        delay(60)
+                    }
+                    loopCounter++
 
                     // 3. Determine effective speed
-                    val cur = _state.value
                     val targetSpeed = when (cur.fanMode) {
                         FanMode.AUTO -> 0
                         FanMode.MAX -> 6
@@ -243,31 +255,47 @@ class FanControlService : Service() {
                         else -> cur.fanMode.speedLevel ?: 0
                     }
 
-                    // 4. Send fan speed keep-alive command (also release once when switching to AUTO)
+                    // 4. Send fan speed keep-alive command with fast single-frame exit ("1")
                     var lastReply = cur.lastEcuReply
                     if (targetSpeed > 0 || cur.activeFanSpeed != 0) {
                         val fanCmd = ToyotaFanProtocol.fanSpeedCommand(targetSpeed)
-                        val fanRaw = client.sendCommand(fanCmd, timeoutMs = 2200)
-                        lastReply = "$fanCmd -> ${fanRaw.ifBlank { "(немає відповіді)" }}"
-                        if (targetSpeed != cur.activeFanSpeed || fanRaw.isNotBlank()) {
+                        val fanRaw = client.sendCommand(fanCmd, timeoutMs = 1100)
+                        val ack = ToyotaFanProtocol.isFanAck(fanRaw)
+                        lastReply = if (ack) {
+                            "$fanCmd -> OK (70 81)"
+                        } else {
+                            "$fanCmd -> ${fanRaw.ifBlank { "(немає відповіді)" }}"
+                        }
+                        // Log state changes, errors, or every 5th OK keep-alive so the log stays clean
+                        if (targetSpeed != cur.activeFanSpeed || !ack || loopCounter % 5 == 0) {
                             addLog(lastReply)
+                        }
+                        // If ELM327 printed STOPPED or dropped header, re-lock 7E2/7EA immediately
+                        if (!ack && fanRaw.contains("STOPPED", ignoreCase = true)) {
+                            delay(60)
+                            client.sendCommand("ATSH ${ToyotaFanProtocol.HV_ECU_REQUEST_HEADER}", timeoutMs = 600)
+                            client.sendCommand("ATCRA ${ToyotaFanProtocol.HV_ECU_RESPONSE_FILTER}", timeoutMs = 600)
                         }
                     }
 
                     _state.update {
                         it.copy(
-                            voltageV = volt ?: it.voltageV,
-                            batteryTempC = tempC ?: it.batteryTempC,
+                            voltageV = volt,
+                            batteryTempC = tempC,
                             activeFanSpeed = targetSpeed,
                             lastEcuReply = lastReply,
                             connectionState = ConnectionState.CONNECTED,
-                            statusText = "Підключено до $desiredName"
+                            statusText = if (targetSpeed > 0) {
+                                "Підключено • Вентилятор $targetSpeed/6"
+                            } else {
+                                "Підключено до $desiredName"
+                            }
                         )
                     }
                     updateNotification()
 
-                    // Keep-alive interval (~2.5s) keeps Toyota HV ECU from timing out back to AUTO
-                    delay(2500)
+                    // Keep-alive interval: 1.0s when fan is forced (prevents ECU timeout), 2.5s in AUTO
+                    delay(if (targetSpeed > 0) 1000L else 2500L)
                 } catch (e: Exception) {
                     addLog("Втрата зв’язку: ${e.message}")
                     client.close()
