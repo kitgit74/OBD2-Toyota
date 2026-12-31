@@ -12,8 +12,8 @@ android {
         applicationId = "com.obd2toyota.fan"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.0.7"
+        versionCode = 9
+        versionName = "1.0.8"
     }
 
     applicationVariants.all {
