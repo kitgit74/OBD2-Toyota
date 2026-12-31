@@ -100,6 +100,7 @@ class ElmBluetoothClient {
         val buffer = StringBuilder()
         val deadline = System.currentTimeMillis() + timeoutMs
         val temp = ByteArray(256)
+        var gotPrompt = false
 
         while (System.currentTimeMillis() < deadline) {
             val available = try {
@@ -113,11 +114,24 @@ class ElmBluetoothClient {
                     val chunk = String(temp, 0, readCount, Charsets.US_ASCII)
                     buffer.append(chunk)
                     if (buffer.indexOf('>') >= 0) {
+                        gotPrompt = true
                         break
                     }
                 }
             } else {
                 Thread.sleep(25)
+            }
+        }
+
+        // If ELM327 didn't return '>' yet, send a brief pause + drain to avoid "STOPPED" spam on next command
+        if (!gotPrompt) {
+            Thread.sleep(150)
+            try {
+                while (inp.available() > 0) {
+                    val n = inp.read(temp, 0, minOf(inp.available(), temp.size))
+                    if (n > 0) buffer.append(String(temp, 0, n, Charsets.US_ASCII))
+                }
+            } catch (_: Exception) {
             }
         }
 
