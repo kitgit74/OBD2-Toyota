@@ -70,10 +70,19 @@ object ToyotaFanProtocol {
         "7E2/7EA Restore header" to "ATSH 7E2|ATCRA 7EA"
     )
 
-    /** Build active-test command for HV battery cooling fan speed (0 = release to AUTO, 1..6 = speed). */
+    /**
+     * Build active-test command for HV battery cooling fan speed (0 = release to AUTO, 1..6 = speed).
+     * Confirmed on Toyota Auris 1.8 Hybrid 2015 (ZWE186): ECU 7EA replies "7EA 02 70 81".
+     * Appending "1" instructs ELM327 to return immediately after 1 response frame, avoiding STOPPED.
+     */
     fun fanSpeedCommand(speed: Int): String {
         val clamped = speed.coerceIn(0, 6)
-        return "30 81 06 %02X".format(clamped)
+        return "30 81 06 %02X 1".format(clamped)
+    }
+
+    /** Check whether the ECU positively acknowledged the Mode 30 fan command (70 81). */
+    fun isFanAck(raw: String): Boolean {
+        return raw.contains("70 81", ignoreCase = true) || raw.contains("7081", ignoreCase = true)
     }
 
     /** Mode 21 PID 87 reads hybrid battery temperature sensors on Gen 3 Toyota hybrids. */
