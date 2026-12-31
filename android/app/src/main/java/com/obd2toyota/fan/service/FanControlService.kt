@@ -232,9 +232,20 @@ class FanControlService : Service() {
                         volt = ToyotaFanProtocol.parseVoltage(voltRaw) ?: volt
                         delay(60)
 
-                        // 2. Battery temperature (best effort)
-                        val tempRaw = client.sendCommand(ToyotaFanProtocol.BATTERY_TEMP_COMMAND, timeoutMs = 1200)
-                        tempC = ToyotaFanProtocol.parseBatteryTemp(tempRaw) ?: tempC
+                        // 2. Battery temperature (exact Gen 3 / Auris 2187 formula)
+                        val tempRaw = client.sendCommand(ToyotaFanProtocol.BATTERY_TEMP_COMMAND, timeoutMs = 1500)
+                        val detailed = ToyotaFanProtocol.parseBatteryTempsDetailed(tempRaw)
+                        if (detailed != null) {
+                            tempC = detailed.maxPackTempC ?: tempC
+                            if (loopCounter % 16 == 0) {
+                                addLog(
+                                    "ВВБ TB1=${detailed.tb1C?.let { "%.1f".format(it) } ?: "—"} " +
+                                        "TB2=${detailed.tb2C?.let { "%.1f".format(it) } ?: "—"} " +
+                                        "TB3=${detailed.tb3C?.let { "%.1f".format(it) } ?: "—"} " +
+                                        "(впуск=${detailed.intakeC?.let { "%.1f".format(it) } ?: "—"}) °C"
+                                )
+                            }
+                        }
                         delay(60)
                     }
                     loopCounter++
