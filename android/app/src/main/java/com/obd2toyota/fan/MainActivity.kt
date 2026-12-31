@@ -3,6 +3,7 @@ package com.obd2toyota.fan
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.Button
@@ -226,17 +228,43 @@ fun FanControlScreen() {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Header
-        Text(
-            text = "Auris Hybrid Fan",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
-        )
-        Text(
-            text = "Toyota Auris Touring Sports 1.8 (2015)",
-            fontSize = 13.sp,
-            color = TextMuted
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Auris Hybrid Fan",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "Toyota Auris 1.8 Hybrid (2015) • v${BuildConfig.VERSION_NAME}",
+                    fontSize = 12.sp,
+                    color = TextMuted
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val exitIntent = Intent(context, FanControlService::class.java)
+                        .setAction(FanControlService.ACTION_EXIT)
+                    context.startService(exitIntent)
+                    (context as? Activity)?.finishAffinity()
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRed)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ExitToApp,
+                    contentDescription = "Вийти",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(text = "Вийти", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
 
@@ -705,18 +733,19 @@ fun FanControlScreen() {
 
         Spacer(Modifier.height(16.dp))
 
-        // Expandable diagnostics log
+        // Expandable diagnostics log + 1-tap fan command test
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(CardDark)
                 .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
-                .clickable { showLogs = !showLogs }
                 .padding(14.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showLogs = !showLogs },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -732,6 +761,24 @@ fun FanControlScreen() {
                     tint = TextMuted
                 )
             }
+            if (state.connectionState == ConnectionState.CONNECTED) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        showLogs = true
+                        sendServiceAction(FanControlService.ACTION_TEST_FAN)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "Тест команд вентилятора (7E2 / 7E3)",
+                        color = AccentCyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
             if (showLogs) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -742,6 +789,38 @@ fun FanControlScreen() {
                     lineHeight = 15.sp
                 )
             }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Full shutdown / exit button
+        Button(
+            onClick = {
+                val exitIntent = Intent(context, FanControlService::class.java)
+                    .setAction(FanControlService.ACTION_EXIT)
+                context.startService(exitIntent)
+                (context as? Activity)?.finishAffinity()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF2D1618),
+                contentColor = AccentRed
+            )
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ExitToApp,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Зупинити службу і вийти",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            )
         }
     }
 }
