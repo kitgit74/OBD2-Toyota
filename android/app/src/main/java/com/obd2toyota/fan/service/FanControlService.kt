@@ -45,6 +45,8 @@ class FanControlService : Service() {
         const val ACTION_SET_MODE = "com.obd2toyota.fan.SET_MODE"
         const val ACTION_SET_THRESHOLD = "com.obd2toyota.fan.SET_THRESHOLD"
         const val ACTION_STOP_COOLING = "com.obd2toyota.fan.STOP_COOLING"
+        const val ACTION_TEST_FAN = "com.obd2toyota.fan.TEST_FAN"
+        const val ACTION_EXIT = "com.obd2toyota.fan.EXIT"
 
         const val EXTRA_DEVICE_ADDRESS = "device_address"
         const val EXTRA_DEVICE_NAME = "device_name"
@@ -58,6 +60,7 @@ class FanControlService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = ElmBluetoothClient()
     private var workerJob: Job? = null
+    private var testRequested: Boolean = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var desiredAddress: String? = null
     private var desiredName: String = "OBD II"
@@ -124,11 +127,20 @@ class FanControlService : Service() {
                 updateNotification()
             }
 
-            ACTION_DISCONNECT -> {
+            ACTION_TEST_FAN -> {
+                testRequested = true
+                addLog("Заплановано тест команд вентилятора...")
+            }
+
+            ACTION_DISCONNECT, ACTION_EXIT -> {
                 disconnectAndStop()
             }
         }
-        return START_STICKY
+        return if (intent?.action == ACTION_EXIT || intent?.action == ACTION_DISCONNECT) {
+            START_NOT_STICKY
+        } else {
+            START_STICKY
+        }
     }
 
     private fun startLoop() {
@@ -187,15 +199,32 @@ class FanControlService : Service() {
                     }
                 }
 
-                // Connected: poll voltage, HV battery temp, and send fan keep-alive
+                // Connected: run 1-tap fan command test if requested, otherwise poll & keep-alive
                 try {
+                    if (testRequested) {
+                        testRequested = false
+                        addLog("--- ТЕСТ КОМАНД ВЕНТИЛЯТОРА ---")
+                        for ((label, sequence) in ToyotaFanProtocol.FAN_DIAG_PROBES) {
+                            val parts = sequence.split("|")
+                            var last = ""
+                            for (cmd in parts) {
+                                last = client.sendCommand(cmd, timeoutMs = 2200)
+                                delay(120)
+                            }
+                            addLog("$label -> ${last.ifBlank { "(порожньо)" }}")
+                        }
+                        addLog("--- ТЕСТ ЗАВЕРШЕНО ---")
+                    }
+
                     // 1. Voltage
-                    val voltRaw = client.sendCommand(ToyotaFanProtocol.VOLTAGE_COMMAND, timeoutMs = 1200)
+                    val voltRaw = client.sendCommand(ToyotaFanProtocol.VOLTAGE_COMMAND, timeoutMs = 1500)
                     val volt = ToyotaFanProtocol.parseVoltage(voltRaw)
+                    delay(100)
 
                     // 2. Battery temperature (best effort)
-                    val tempRaw = client.sendCommand(ToyotaFanProtocol.BATTERY_TEMP_COMMAND, timeoutMs = 1800)
+                    val tempRaw = client.sendCommand(ToyotaFanProtocol.BATTERY_TEMP_COMMAND, timeoutMs = 2200)
                     val tempC = ToyotaFanProtocol.parseBatteryTemp(tempRaw)
+                    delay(100)
 
                     // 3. Determine effective speed
                     val cur = _state.value
@@ -218,7 +247,7 @@ class FanControlService : Service() {
                     var lastReply = cur.lastEcuReply
                     if (targetSpeed > 0 || cur.activeFanSpeed != 0) {
                         val fanCmd = ToyotaFanProtocol.fanSpeedCommand(targetSpeed)
-                        val fanRaw = client.sendCommand(fanCmd, timeoutMs = 1800)
+                        val fanRaw = client.sendCommand(fanCmd, timeoutMs = 2200)
                         lastReply = "$fanCmd -> ${fanRaw.ifBlank { "(немає відповіді)" }}"
                         if (targetSpeed != cur.activeFanSpeed || fanRaw.isNotBlank()) {
                             addLog(lastReply)
