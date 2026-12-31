@@ -241,7 +241,7 @@ fun FanControlScreen() {
                     color = Color.White
                 )
                 Text(
-                    text = "Toyota Auris 1.8 Hybrid (2015) • v${BuildConfig.VERSION_NAME}",
+                    text = "v${BuildConfig.VERSION_NAME}",
                     fontSize = 12.sp,
                     color = TextMuted
                 )
