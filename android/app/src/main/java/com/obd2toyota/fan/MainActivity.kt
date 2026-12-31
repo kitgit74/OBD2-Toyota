@@ -227,43 +227,22 @@ fun FanControlScreen() {
             .padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header
-        Row(
+        // Header (clean, no top Exit button)
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Auris Hybrid Fan",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "v${BuildConfig.VERSION_NAME}",
-                    fontSize = 12.sp,
-                    color = TextMuted
-                )
-            }
-            OutlinedButton(
-                onClick = {
-                    val exitIntent = Intent(context, FanControlService::class.java)
-                        .setAction(FanControlService.ACTION_EXIT)
-                    context.startService(exitIntent)
-                    (context as? Activity)?.finishAffinity()
-                },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRed)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ExitToApp,
-                    contentDescription = "Вийти",
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(text = "Вийти", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
+            Text(
+                text = "Auris Hybrid Fan",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                fontSize = 12.sp,
+                color = TextMuted
+            )
         }
 
         Spacer(Modifier.height(20.dp))
