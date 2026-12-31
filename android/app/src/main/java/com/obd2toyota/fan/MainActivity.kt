@@ -444,7 +444,7 @@ fun FanControlScreen() {
             MetricCard(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.Thermostat,
-                label = "Батарея ВВБ",
+                label = "ВВБ",
                 value = state.batteryTempC?.let { "%.1f °C".format(it) } ?: "— °C",
                 accent = when {
                     (state.batteryTempC ?: 0f) >= 40f -> AccentRed
@@ -843,7 +843,7 @@ private fun MetricCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text(text = label, color = TextMuted, fontSize = 12.sp)
+            Text(text = label, color = TextMuted, fontSize = 12.sp, maxLines = 1)
         }
         Spacer(Modifier.height(6.dp))
         Text(
